@@ -1,0 +1,9 @@
+easy-ente
+*.tmp
+.DS_Store
+web/node_modules/
+web/dist/
+
+# Upstream Ente clone (reference only, sparse checkout): git -C ente pull
+/ente/
+/release/

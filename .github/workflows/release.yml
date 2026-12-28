@@ -1,0 +1,44 @@
+name: Release
+
+# Push a tag like v1.0.0 to build the downloads and publish a release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: pnpm -C web install --frozen-lockfile
+      - run: go generate
+      - run: ./scripts/build-release.sh
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: |
+            **macOS** is the supported platform: `macos-arm64` for Apple Silicon, `macos-x64` for Intel. See the
+            [install instructions](https://github.com/${{ github.repository }}#install).
+
+            ⚠️ **Linux and Windows builds are experimental.** They pass the automated tests, but have not been
+            used with a real Ente library yet. Please report problems as an issue.
+        run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --notes "$NOTES" --generate-notes

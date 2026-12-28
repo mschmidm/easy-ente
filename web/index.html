@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>easy-ente</title>
+<meta name="easy-ente-token" content="__API_TOKEN__">
+</head>
+<body>
+<header>
+  <h1>easy-ente</h1>
+  <nav class="nav hidden" id="nav">
+    <button data-view="main">Similar images</button>
+    <button data-view="faces">Faces</button>
+    <button data-view="people">People</button>
+    <button data-view="map">Map</button>
+  </nav>
+  <span class="who" id="who"></span>
+  <span class="muted" id="bgStatus" style="font-size:12px"></span>
+  <button id="refreshBtn" class="hidden" style="padding:4px 10px;font-size:12px" title="Fetch new/changed photos from the server and recompute groups">Refresh now</button>
+  <button id="logoutBtn" class="hidden" style="padding:4px 10px;font-size:12px">Log out</button>
+</header>
+
+<!-- Login -->
+<section id="login" class="hidden">
+  <form class="card login" id="loginForm">
+    <h2>Log in to Ente</h2>
+    <p class="muted" style="margin:0">The password stays on this Mac. The keys live only in memory while the app is running.</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="password" type="password" placeholder="Password" autocomplete="current-password" required>
+    <button class="primary" type="submit" id="loginBtn">Log in</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+  <form class="card login hidden" id="codeForm">
+    <h2 id="codeTitle">Enter code</h2>
+    <p class="muted" id="codeHint" style="margin:0"></p>
+    <input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
+    <button class="primary" type="submit">Confirm</button>
+    <div class="err" id="codeErr"></div>
+  </form>
+  <div class="card login hidden" id="passkeyBox">
+    <h2>Confirm passkey</h2>
+    <p class="muted" style="margin:0">Open the link, confirm the passkey and then click "Continue". You can ignore a redirect to "ente-cli://" at the end.</p>
+    <a id="passkeyLink" target="_blank" rel="noopener">Open passkey page</a>
+    <button class="primary" id="passkeyBtn">Continue</button>
+    <div class="err" id="passkeyErr"></div>
+  </div>
+</section>
+
+<!-- Sync -->
+<section id="syncing" class="hidden">
+  <div class="card login">
+    <h2>Loading library</h2>
+    <div class="muted" id="syncMsg">…</div>
+    <div class="progress"><div id="syncBar"></div></div>
+    <div class="err" id="syncErr"></div>
+    <button id="syncRetry" class="hidden">Try again</button>
+  </div>
+</section>
+
+<!-- Main -->
+<section id="main" class="hidden">
+  <div class="wrap">
+    <div class="toolbar">
+      <div class="tabs" id="tabs"></div>
+      <label title="Max. distance up to which images are grouped at all (see &quot;How does this work?&quot;)">Grouping threshold
+        <input id="threshold" type="range" min="0.002" max="0.1" step="0.002" value="0.04">
+        <span id="thresholdVal">0.040</span>
+      </label>
+      <button id="recompute">Recompute</button>
+      <label>Keep:
+        <select id="strategy">
+          <option value="smallest">Smallest file (compressed)</option>
+          <option value="largest">Largest file (Ente default)</option>
+          <option value="oldestUpload">First uploaded</option>
+          <option value="newestUpload">Last uploaded</option>
+        </select>
+      </label>
+      <label title="Comma-separated. Images from these albums are never kept, unless the whole group is in them.">Never keep from album:
+        <input id="neverKeep" value="thumbnails" style="width:130px">
+      </label>
+      <label>Sort by:
+        <select id="sort">
+          <option value="savings">Most savings</option>
+          <option value="date">Capture date</option>
+          <option value="count">Image count</option>
+          <option value="worst">Least similar first</option>
+          <option value="best">Most similar first</option>
+          <option value="timeDiff">Largest time difference</option>
+        </select>
+      </label>
+    </div>
+    <div class="toolbar">
+      <span class="muted">Filters (combinable):</span>
+      <label title="Only groups with one image from the &quot;never keep&quot; albums and a counterpart outside them. Only selects and deletes images from those albums.">
+        <input type="checkbox" id="thumbOnly"> Thumbnail duplicates only
+      </label>
+      <label title="All images in the group share the same file name (ignoring extension and case – IMG_1234.HEIC = img_1234.jpg)">
+        <input type="checkbox" id="sameName"> Same file name
+      </label>
+      <label title="All images in the group have the same capture time (at most 1 second apart)">
+        <input type="checkbox" id="sameTime"> Same capture time
+      </label>
+    </div>
+    <details class="card" style="padding:12px 16px;margin-bottom:16px">
+      <summary style="cursor:pointer"><b>How does this work?</b> Threshold, tabs and distance</summary>
+      <p><b>Distance:</b> Ente has computed an "image fingerprint" (CLIP embedding) for every photo. The distance between two photos is 1 − cosine similarity of these fingerprints: 0 = identical, higher = more different. A compressed copy is typically well under 0.001.</p>
+      <p><b>Grouping threshold</b> (default 0.04, like the Android app): only photos that are at most this far apart end up in a shared group at all. Changes only take effect after <b>"Recompute"</b>.</p>
+      <p><b>Tabs</b> only sort the finished groups by their largest distance – they don't change the grouping itself:
+        "Nearly identical" ≤ 0.001 · "Similar" 0.001–0.02 · "Related" &gt; 0.02 up to the threshold. If the threshold is below 0.02, "Related" stays empty.</p>
+      <p><b>Why the threshold still matters:</b> groups are formed greedily, like on Android – a photo pulls in every neighbour within the threshold. With a large threshold, an exact pair can get merged with a third, only similar photo and then slip into "Similar" or "Related". With a small threshold (e.g. 0.002) you get smaller, cleaner groups – good for cleaning up exact duplicates.</p>
+      <p><b>Filters</b> only hide groups (combined with AND); deleting always only affects what's visible and selected in the current tab.</p>
+    </details>
+    <p class="summary" id="summary"></p>
+    <div id="groups"></div>
+    <div class="pager" id="pager"></div>
+  </div>
+  <div class="bar">
+    <span class="grow" id="selInfo"></span>
+    <button id="resetSel">Reset selection</button>
+    <button id="clearSel">Select none</button>
+    <button class="danger" id="trashBtn" disabled>Move to trash</button>
+  </div>
+</section>
+
+<!-- Faces / People (rendered by /static/faces.js) -->
+<section id="faces" class="hidden"></section>
+<section id="people" class="hidden"></section>
+<section id="map" class="hidden"></section>
+
+<div class="modal hidden" id="confirm">
+  <div class="card">
+    <h2 style="margin-top:0">Move to trash?</h2>
+    <p id="confirmText"></p>
+    <p class="muted">Ente keeps files in the trash for 30 days. You can restore them in the app.</p>
+    <div class="err" id="confirmErr"></div>
+    <div class="actions">
+      <button id="confirmNo">Cancel</button>
+      <button class="danger" id="confirmYes">Move</button>
+    </div>
+  </div>
+</div>
+
+<div class="cmp hidden" id="cmp">
+  <div class="cmp-top">
+    <label>Left <select id="cmpA"></select></label>
+    <label>Right <select id="cmpB"></select></label>
+    <button id="cmpSwap" title="Swap sides (S)">⇄</button>
+    <span class="grow"></span>
+    <button data-zoom-mode="fit" class="on">Fit</button>
+    <button data-zoom-mode="1">1:1</button>
+    <button data-zoom-mode="2">2×</button>
+    <button data-zoom-mode="4">4×</button>
+    <button id="cmpClose">Close (Esc)</button>
+  </div>
+  <div class="cmp-view" id="cmpView">
+    <div class="cmp-layer"><div class="cmp-stage"><img id="cmpImgA" alt=""></div></div>
+    <div class="cmp-layer" id="cmpLayerB"><div class="cmp-stage"><img id="cmpImgB" alt=""></div></div>
+    <div class="cmp-divider" id="cmpDivider"></div>
+    <div class="cmp-label l" id="cmpLabelA"></div>
+    <div class="cmp-label r" id="cmpLabelB"></div>
+  </div>
+  <div class="cmp-foot" id="cmpFoot">Drag the divider to compare · drag the image to move it · mouse wheel/trackpad to zoom · "1:1" shows real pixels of the larger image</div>
+</div>
+
+<div class="modal lightbox hidden" id="lightbox">
+  <div><img id="lightboxImg" alt=""><div id="lightboxInfo" style="color:#fff;text-align:center;margin-top:8px;font-size:13px"></div></div>
+</div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
