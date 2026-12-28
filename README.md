@@ -120,7 +120,7 @@ The password is never stored; see "Local data" for what is.
 
 ### Reference code
 
-`stream.go` and `stream_utils.go` are copied from `ente-io/ente` (cli, AGPL-3.0).
+`internal/app/stream.go` and `stream_utils.go` are copied from `ente-io/ente` (cli, AGPL-3.0).
 A sparse clone of `ente-io/ente` for reference lives in `ente/` (git-ignored; update with `git -C ente pull`).
 
 

@@ -1,5 +1,5 @@
 // Copied from ente-io/ente cli/internal/crypto/stream.go (AGPL-3.0).
-package main
+package app
 
 import (
 	"bytes"

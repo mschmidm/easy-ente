@@ -1,4 +1,4 @@
-package main
+package app
 
 // EXIF orientation for JPEG thumbnails. Browsers apply it when showing an
 // image, Go's decoder does not; face boxes are relative to the upright image.

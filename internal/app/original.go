@@ -1,4 +1,4 @@
-package main
+package app
 
 // Serving originals for the comparison view: unpack Live Photos, convert
 // formats the browser can't show (HEIC, RAW, …) to JPEG.

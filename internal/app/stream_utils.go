@@ -1,5 +1,5 @@
 // Copied from ente-io/ente cli/internal/crypto/utils.go (AGPL-3.0).
-package main
+package app
 
 func memZero(b []byte) {
 	for i := range b {

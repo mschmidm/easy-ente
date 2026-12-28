@@ -1,4 +1,4 @@
-package main
+package app
 
 // Review of ignored faces: every cluster of an ignored person becomes a row
 // ("h:<person>:<cluster>") scored against the visible people like an open row,

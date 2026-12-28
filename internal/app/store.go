@@ -1,4 +1,4 @@
-package main
+package app
 
 // Local persistence: login in the system keyring (macOS Keychain,
 // Windows Credential Manager, Secret Service on Linux), library and thumbnails as files.

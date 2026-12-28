@@ -1,4 +1,4 @@
-package main
+package app
 
 // Key derivation and box helpers, following ente-io/ente cli/internal/crypto.
 

@@ -1,4 +1,4 @@
-package main
+package app
 
 // Face clustering and person suggestions for the "Faces" view.
 //

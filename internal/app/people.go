@@ -1,4 +1,4 @@
-package main
+package app
 
 // People ("cgroup" user entities), compatible with the official web and mobile apps.
 // Spec: web/packages/new/photos/services/user-entity and

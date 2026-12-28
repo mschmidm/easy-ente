@@ -1,4 +1,4 @@
-package main
+package app
 
 // Demo mode: a synthetic library for trying the UI without an Ente account.
 

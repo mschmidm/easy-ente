@@ -1,4 +1,4 @@
-package main
+package app
 
 // Changes to people, each recorded for undo. Semantics follow the official apps
 // (see docs/faces-api.md): assign = add a new cluster to the person, ignore =
