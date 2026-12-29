@@ -166,6 +166,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/rethink-sans':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@sigma/node-image':
         specifier: ^3.0.0
         version: 3.0.0(sigma@3.0.3(graphology-types@0.24.8))
@@ -190,6 +193,9 @@ importers:
         version: 8.3.0
 
 packages:
+
+  '@fontsource-variable/rethink-sans@6.0.0':
+    resolution: {integrity: sha512-Q8L1AK6NO1gT97ukCVHLYmjaaj5D/aomBKkpoiJdmh1wKjxTpMiYNZ3Sh347xlaU1xK4ndz0tve43ghprS5XJw==}
 
   '@oxc-project/types@0.151.0':
     resolution: {integrity: sha512-J1yXrIlNDZVzE3ada310xeAw7nH8yCAyLPuUIsjKatFPmfn5bS1oW+cM+QsGOtVWd5nhSpbwZWx/rue+r5Z+PA==}
@@ -512,6 +518,8 @@ packages:
         optional: true
 
 snapshots:
+
+  '@fontsource-variable/rethink-sans@6.0.0': {}
 
   '@oxc-project/types@0.151.0': {}
 

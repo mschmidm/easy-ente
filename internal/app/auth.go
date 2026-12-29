@@ -27,7 +27,7 @@ type account struct {
 }
 
 // session holds the in-progress login and, once finished, the decrypted keys.
-// Nothing is written to disk; restarting the app requires logging in again.
+// The password is never stored; the finished login is kept in the system keyring (store.go).
 type session struct {
 	mu       sync.Mutex
 	api      *apiClient
@@ -112,7 +112,7 @@ func (s *session) start(ctx context.Context, email, password string) (*loginResu
 		"srpM1":     b64enc(client.ComputeM1()),
 	}, &verified)
 	if errors.As(err, &ae) && ae.Status == 401 {
-		return nil, errors.New("wrong email or password")
+		return nil, errors.New("Wrong email or password.")
 	}
 	if err != nil {
 		return nil, err
@@ -188,7 +188,7 @@ func (s *session) advance(_ context.Context, auth *authResponse) (*loginResult, 
 	}
 	masterKey, err := secretBoxOpen(b64(ka.EncryptedKey), b64(ka.KeyDecryptionNonce), kek)
 	if err != nil {
-		return nil, errors.New("wrong password (could not decrypt master key)")
+		return nil, errors.New("Wrong password.")
 	}
 	secretKey, err := secretBoxOpen(b64(ka.EncryptedSecretKey), b64(ka.SecretKeyDecryptionNonce), masterKey)
 	if err != nil {

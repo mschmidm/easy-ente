@@ -32,6 +32,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: pnpm -C web install --frozen-lockfile
+      - run: pnpm -C web test
       - run: go generate
       - run: go vet -tags nodynamic ./...
       - run: go test -tags nodynamic ./...

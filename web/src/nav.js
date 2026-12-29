@@ -1,35 +1,39 @@
-// Which screen is shown. "main" = the app is usable; which section it then shows
-// depends on the chosen view (nav). Login/sync screens always take precedence.
-import { $, load, store } from "./core.js";
+// Which screen is shown. Login and sync take precedence; "app" shows the view from the address (#people …),
+// so the browser's back button works and a link opens a view directly.
+import { $ } from "./core.js";
 
-const VIEWS = ["main", "faces", "people", "map"];
-// A link like …/#faces, #people or #map opens that view directly.
-const hashView = { "#faces": "faces", "#people": "people", "#map": "map", "#similar": "main" }[location.hash];
-export let currentView = hashView || (VIEWS.includes(load(":view", "main")) ? load(":view", "main") : "main");
+const VIEWS = ["home", "faces", "people", "map", "similar"];
+const SCREENS = ["login", "syncing", ...VIEWS];
 export let appScreen = null;
 
-export function show(id) {
-  appScreen = id;
-  const sec = id === "main" ? currentView : id;
-  for (const s of ["login", "syncing", ...VIEWS]) $(s).classList.toggle("hidden", s !== sec);
-  $("nav").classList.toggle("hidden", id !== "main");
-  for (const b of document.querySelectorAll("#nav [data-view]")) b.classList.toggle("on", b.dataset.view === currentView);
-  document.dispatchEvent(new CustomEvent("easy-ente:view", { detail: sec }));
+// "#person-<id>" is a person's page inside the people view.
+export function route() {
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (hash.startsWith("person-")) return { view: "people", person: hash.slice(7) };
+  return { view: VIEWS.includes(hash) ? hash : "home", person: null };
 }
 
-let navHandler = () => show("main");
-export const onNavigate = (fn) => { navHandler = fn; };
-
-// goTo switches the view (like clicking the nav); only has an effect once the app is usable.
-export function goTo(view) {
-  if (!VIEWS.includes(view) || view === currentView) return;
-  currentView = view; store(":view", view);
-  history.replaceState(null, "", view === "main" ? location.pathname : "#" + view);
-  if (appScreen === "main") navHandler(view);
+export function show(screen) {
+  appScreen = screen;
+  const r = route();
+  const visible = screen === "app" ? r.view : screen;
+  for (const s of SCREENS) $(s).classList.toggle("hidden", s !== visible);
+  $("top").classList.toggle("hidden", screen !== "app");
+  const tab = r.view === "map" ? "people" : r.view;
+  for (const a of document.querySelectorAll("#nav a")) {
+    if (a.dataset.view === tab) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
+  document.dispatchEvent(new CustomEvent("easy-ente:view", { detail: { view: visible, person: r.person } }));
 }
 
-$("nav").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-view]"); if (!b) return;
-  b.blur();
-  goTo(b.dataset.view);
+history.scrollRestoration = "manual"; // pages start at the top, not where another one was left
+export function goTo(hash) {
+  location.hash = hash;
+}
+window.addEventListener("hashchange", () => {
+  if (appScreen === "app") {
+    show("app");
+    window.scrollTo(0, 0);
+  }
 });

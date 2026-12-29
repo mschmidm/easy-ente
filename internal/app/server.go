@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -52,7 +53,7 @@ func Run(web fs.FS) {
 	webFS = web
 	port := flag.Int("port", 8765, "port to listen on (127.0.0.1 only)")
 	noOpen := flag.Bool("no-open", false, "don't open the browser")
-	endpoint := flag.String("endpoint", defaultEndpoint, "Ente API base URL (museum), e.g. ente.example.com/api or https://api.ente.com")
+	endpoint := flag.String("endpoint", "", "Ente API base URL (museum), e.g. ente.example.com/api (default: the one entered on the login page, else "+defaultEndpoint+")")
 	demo := flag.Bool("demo", false, "use a synthetic library instead of logging in (nothing is sent to Ente)")
 	dev := flag.Bool("dev", false, `accept the fixed API token "dev" (for the Vite dev server, pnpm -C web dev)`)
 	flag.Parse()
@@ -60,6 +61,9 @@ func Run(web fs.FS) {
 	tok := make([]byte, 16)
 	if _, err := rand.Read(tok); err != nil {
 		log.Fatal(err)
+	}
+	if *endpoint == "" {
+		*endpoint = rememberedEndpoint()
 	}
 	api := newAPIClient(*endpoint)
 	s := &server{
@@ -91,6 +95,7 @@ func Run(web fs.FS) {
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /assets/{file}", s.static)
 	mux.HandleFunc("GET /api/status", s.guard(s.status))
+	mux.HandleFunc("POST /api/server", s.guard(s.setServer))
 	mux.HandleFunc("POST /api/login", s.guard(s.login))
 	mux.HandleFunc("POST /api/login/totp", s.guard(s.loginTOTP))
 	mux.HandleFunc("POST /api/login/email-otp", s.guard(s.loginEmailOTP))
@@ -162,7 +167,8 @@ func (s *server) index(w http.ResponseWriter, r *http.Request) {
 // static serves the page's bundled scripts and styles (web/dist/assets, names contain a content hash).
 func (s *server) static(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("file")
-	if !s.hostOK(r) || strings.Contains(name, "/") || !(strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css")) {
+	ct := map[string]string{".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2"}[path.Ext(name)]
+	if !s.hostOK(r) || strings.Contains(name, "/") || ct == "" {
 		http.NotFound(w, r)
 		return
 	}
@@ -170,10 +176,6 @@ func (s *server) static(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.NotFound(w, r)
 		return
-	}
-	ct := "text/css; charset=utf-8"
-	if strings.HasSuffix(name, ".js") {
-		ct = "text/javascript; charset=utf-8"
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
@@ -201,10 +203,14 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeErr(w http.ResponseWriter, status int, err error) {
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, err error) {
+	writeJSONStatus(w, status, map[string]string{"error": err.Error()})
 }
 
 func readJSON(r *http.Request, v any) error {
@@ -216,7 +222,7 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	s.syncMu.Lock()
 	syncing := s.syncing
 	s.syncMu.Unlock()
-	res := map[string]any{"loggedIn": acc != nil, "progress": s.lib.getProgress(), "endpoint": s.api.endpoint, "syncing": syncing}
+	res := map[string]any{"loggedIn": acc != nil, "progress": s.lib.getProgress(), "server": serverName(s.session.endpoint()), "syncing": syncing}
 	if acc != nil {
 		res["email"] = acc.Email
 	}
@@ -229,29 +235,30 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, errors.New("email and password are required"))
 		return
 	}
-	s.finishLogin(w, r)(s.session.start(r.Context(), strings.TrimSpace(req.Email), req.Password))
+	s.finishLogin(w, "")(s.session.start(r.Context(), strings.TrimSpace(req.Email), req.Password))
 }
 
 func (s *server) loginTOTP(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Code string }
 	_ = readJSON(r, &req)
-	s.finishLogin(w, r)(s.session.totp(r.Context(), strings.TrimSpace(req.Code)))
+	s.finishLogin(w, stepTOTP)(s.session.totp(r.Context(), strings.TrimSpace(req.Code)))
 }
 
 func (s *server) loginEmailOTP(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Code string }
 	_ = readJSON(r, &req)
-	s.finishLogin(w, r)(s.session.emailOTP(r.Context(), strings.TrimSpace(req.Code)))
+	s.finishLogin(w, stepEmailOTP)(s.session.emailOTP(r.Context(), strings.TrimSpace(req.Code)))
 }
 
 func (s *server) loginPasskey(w http.ResponseWriter, r *http.Request) {
-	s.finishLogin(w, r)(s.session.passkeyCheck(r.Context()))
+	s.finishLogin(w, stepPasskey)(s.session.passkeyCheck(r.Context()))
 }
 
-func (s *server) finishLogin(w http.ResponseWriter, _ *http.Request) func(*loginResult, error) {
+func (s *server) finishLogin(w http.ResponseWriter, step string) func(*loginResult, error) {
 	return func(res *loginResult, err error) {
 		if err != nil {
-			writeErr(w, 400, err)
+			log.Printf("login: %v", err)
+			writeErr(w, 400, loginError(err, step, s.session.endpoint()))
 			return
 		}
 		if res.Step == stepDone {
@@ -298,6 +305,7 @@ func (s *server) kickSync() {
 
 // openAccount points the caches at the account's directories and loads the saved library.
 func (s *server) openAccount(acc *account) {
+	rememberEndpoint(s.api.endpoint)
 	libDir, thumbDir := accountDirs(s.api.endpoint, acc.UserID)
 	s.lib.dir = libDir
 	s.thumbs.mu.Lock()

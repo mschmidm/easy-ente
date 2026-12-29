@@ -223,7 +223,11 @@ func (s *server) actionResult(w http.ResponseWriter, u *undoAction, err error, r
 		s.savePeople()
 	}
 	if err != nil {
-		writeErr(w, 400, err)
+		res := map[string]any{"error": err.Error()}
+		if u != nil {
+			res["undoID"] = u.id // a part was saved and can be undone
+		}
+		writeJSONStatus(w, 400, res)
 		return
 	}
 	res := map[string]any{"ok": true}
@@ -333,7 +337,12 @@ func (s *server) facesUndo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, errors.New("not logged in"))
 		return
 	}
-	msg, restored, err := s.faces.undoLast(r.Context(), acc.MasterKey)
+	var req struct{ UndoID int }
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, 400, err)
+		return
+	}
+	msg, restored, err := s.faces.undoLast(r.Context(), acc.MasterKey, req.UndoID)
 	if err != nil {
 		writeErr(w, 400, err)
 		return

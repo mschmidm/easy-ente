@@ -19,15 +19,20 @@ type peopleTx struct {
 	before map[string]*cgroup
 }
 
-func (tx *peopleTx) remember(id string) {
-	if _, ok := tx.before[id]; ok {
-		return
+// remember notes the version to go back to. Called only once a change is on the server:
+// an entry for a change that failed would make undo hit the wrong one.
+func (tx *peopleTx) remember(id string, previous *cgroup) {
+	if _, ok := tx.before[id]; !ok {
+		tx.before[id] = previous
 	}
+}
+
+// current returns a copy of the person as it is now, nil if there is none.
+func (tx *peopleTx) current(id string) *cgroup {
 	if g := tx.s.get(id); g != nil {
-		tx.before[id] = g.clone()
-	} else {
-		tx.before[id] = nil
+		return g.clone()
 	}
+	return nil
 }
 
 func (tx *peopleTx) person(id string) (*cgroup, error) {
@@ -39,21 +44,21 @@ func (tx *peopleTx) person(id string) (*cgroup, error) {
 }
 
 func (tx *peopleTx) save(g *cgroup) error {
-	if g.ID != "" {
-		tx.remember(g.ID)
-	}
+	previous := tx.current(g.ID) // nil: created by this action
 	if err := tx.s.write(tx.ctx, g); err != nil {
 		return err
 	}
-	if _, ok := tx.before[g.ID]; !ok {
-		tx.before[g.ID] = nil // created by this action
-	}
+	tx.remember(g.ID, previous)
 	return nil
 }
 
 func (tx *peopleTx) remove(id string) error {
-	tx.remember(id)
-	return tx.s.remove(tx.ctx, id)
+	previous := tx.current(id)
+	if err := tx.s.remove(tx.ctx, id); err != nil {
+		return err
+	}
+	tx.remember(id, previous)
+	return nil
 }
 
 // unignore takes the faces out of ignored persons, deleting unnamed ones that become empty,
@@ -129,13 +134,18 @@ func (e *faceEngine) act(ctx context.Context, masterKey []byte, message string, 
 	return u, err
 }
 
-func (e *faceEngine) undoLast(ctx context.Context, masterKey []byte) (string, []string, error) {
+// undoLast takes back the newest change. The UI names the one it means (0 = whichever is newest),
+// so that after a failed undo the next one doesn't hit a different change.
+func (e *faceEngine) undoLast(ctx context.Context, masterKey []byte, id int) (string, []string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if len(e.undo) == 0 {
 		return "", nil, errors.New("nothing to undo")
 	}
 	u := e.undo[len(e.undo)-1]
+	if id != 0 && u.id != id {
+		return "", nil, fmt.Errorf("a newer change has to be undone first: %s", u.message)
+	}
 	e.people.mu.Lock()
 	if e.people.api != nil {
 		if err := e.people.pull(ctx, masterKey); err != nil {

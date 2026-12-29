@@ -26,7 +26,20 @@ type apiError struct {
 	Body   string
 }
 
-func (e *apiError) Error() string { return fmt.Sprintf("ente api: HTTP %d: %s", e.Status, e.Body) }
+// details returns the error code and message Ente sends as JSON, if any.
+func (e *apiError) details() (code, message string) {
+	var d struct{ Code, Message string }
+	_ = json.Unmarshal([]byte(e.Body), &d)
+	return d.Code, d.Message
+}
+
+func (e *apiError) Error() string {
+	_, msg := e.details()
+	if msg == "" {
+		msg = http.StatusText(e.Status)
+	}
+	return fmt.Sprintf("Ente answered: %s (%d)", msg, e.Status)
+}
 
 type apiClient struct {
 	http     *http.Client
