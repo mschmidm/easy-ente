@@ -133,6 +133,7 @@ func (s *server) loadDemoFaces(rng *rand.Rand) {
 		s.people.groups[g.ID] = g
 	}
 	s.loadDemoCircles(rand.New(rand.NewSource(2)), ids)
+	s.loadDemoLookalikes(rand.New(rand.NewSource(3)), ids)
 }
 
 // loadDemoCircles adds already-named people in a few friend circles, so the people map has structure:
@@ -193,6 +194,58 @@ func (s *server) loadDemoCircles(rng *rand.Rand, ids []int64) {
 		g.set("assigned", []faceCluster{{ID: newClusterID(), Faces: people[name].faces}})
 		s.people.groups[g.ID] = g
 	}
+}
+
+// loadDemoLookalikes adds unnamed groups that resemble several people at once, so that there is more than one
+// suggestion, and one blurry photo of Jonas that resembles all of these groups and keeps being suggested.
+func (s *server) loadDemoLookalikes(rng *rand.Rand, ids []int64) {
+	embeddings := map[string][]float32{}
+	for _, p := range s.lib.photos {
+		for _, f := range p.Faces {
+			embeddings[f.ID] = f.Embedding
+		}
+	}
+	average := func(personID string) []float32 {
+		var faces [][]float32
+		for _, c := range s.people.groups[personID].Assigned() {
+			for _, id := range c.Faces {
+				faces = append(faces, embeddings[id])
+			}
+		}
+		return centroidOf(faces)
+	}
+	added := 0
+	addFace := func(photoID int64, embedding []float64, blur float32) string {
+		x := 0.02 + 0.01*float32(added%60)
+		added++
+		id := fmt.Sprintf("%d_%05d_%05d_%05d_%05d", photoID, int(x*1e5), 5000, int((x+0.3)*1e5), 45000)
+		p := s.lib.photos[photoID]
+		p.Faces = append(p.Faces, face{ID: id, X: x, Y: 0.05, W: 0.3, H: 0.4, Score: 0.95, Blur: blur, Embedding: normalize(embedding)})
+		return id
+	}
+
+	var known [][]float32
+	for _, id := range []string{"cgroup_demo0", "cgroup_demo1", "cgroup_demo2", "cgroup_circle0", "cgroup_circle1", "cgroup_circle2", "cgroup_circle3", "cgroup_circle4"} {
+		known = append(known, average(id))
+	}
+	blurry := make([]float64, len(known[0]))
+	for group := 0; group < 14; group++ {
+		a, b, c := known[group%8], known[(group+3)%8], known[(group+5)%8]
+		mix := make([]float64, len(a))
+		for j := range mix {
+			mix[j] = 0.62*float64(a[j]) + 0.58*float64(b[j]) + 0.42*float64(c[j]) + rng.NormFloat64()*0.028
+			blurry[j] += mix[j]
+		}
+		for n := 0; n < 2+rng.Intn(7); n++ {
+			e := make([]float64, len(mix))
+			for j := range e {
+				e[j] = mix[j] + rng.NormFloat64()*0.012
+			}
+			addFace(ids[(group*37+n*11)%len(ids)], e, 300)
+		}
+	}
+	jonas := s.people.groups["cgroup_circle5"]
+	jonas.set("assigned", append(jonas.Assigned(), faceCluster{ID: newClusterID(), Faces: []string{addFace(ids[5], blurry, 12)}}))
 }
 
 func demoThumb(c color.RGBA, variant int) []byte {
