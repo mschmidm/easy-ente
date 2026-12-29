@@ -77,6 +77,7 @@ type faceEngine struct {
 	rows     map[string]*faceRow
 	faceRow  map[string]string // unassigned face → row key
 	lastRow  map[string]string // where a face was before it left its row (for undo)
+	matched  map[string]string // unassigned face recognised as a person → that person's cluster ID; in no row
 	nextRow  int
 	persons  map[string]*personModel
 	excluded map[string]bool               // faces kept with a person but not used for matching
@@ -213,6 +214,9 @@ func (e *faceEngine) modelPeople() (map[string]string, map[string]map[string]boo
 	return seed, rejectedSeeds
 }
 
+// clusterOfSeed returns the cluster ID of a "p:<person>:<cluster>" seed.
+func clusterOfSeed(seed string) string { return seed[strings.LastIndex(seed, ":")+1:] }
+
 func manualFiles(g *cgroup) []int64 {
 	var raw []any
 	_ = json.Unmarshal(g.Raw["manuallyAssigned"], &raw)
@@ -264,9 +268,13 @@ func (e *faceEngine) build() {
 	e.rows = map[string]*faceRow{}
 	e.faceRow = map[string]string{}
 	e.lastRow = map[string]string{}
+	e.matched = map[string]string{}
 	for _, r := range faces {
 		c := cluster[r.f.ID]
 		if !strings.HasPrefix(c, "r_") {
+			if seed[r.f.ID] == "" {
+				e.matched[r.f.ID] = clusterOfSeed(c)
+			}
 			continue
 		}
 		row := e.rows[c]
@@ -477,13 +485,27 @@ func (e *faceEngine) reconcile() []string {
 	for id, p := range e.persons {
 		oldSigs[id] = p.sig + fmt.Sprint(len(p.rejected), p.hidden)
 	}
-	seed, _ := e.modelPeople()
+	seed, rejectedSeeds := e.modelPeople()
 	e.ignored = nil
 
-	// Faces that are now assigned (or excluded) leave their rows.
+	// Recognised faces stay out of the rows as long as someone has the cluster they belong to and
+	// doesn't reject them. The cluster ID survives merging people and undoing that, the person's doesn't.
+	liveSeeds := map[string]string{}
+	for _, s := range seed {
+		liveSeeds[clusterOfSeed(s)] = s
+	}
+	hasPerson := func(f string) bool {
+		if seed[f] != "" || e.excluded[f] {
+			return true
+		}
+		c := e.matched[f]
+		return c != "" && liveSeeds[c] != "" && !rejectedSeeds[f][liveSeeds[c]]
+	}
+
+	// Faces that now belong to someone leave their rows.
 	changedRows := map[string]bool{}
 	for f, key := range e.faceRow {
-		if seed[f] == "" && !e.excluded[f] {
+		if !hasPerson(f) {
 			continue
 		}
 		row := e.rows[key]
@@ -501,7 +523,7 @@ func (e *faceEngine) reconcile() []string {
 	}
 	// Faces that are unassigned again (undo, removed from a person) return.
 	for id, r := range e.all {
-		if !clusterable(r) || seed[id] != "" || e.excluded[id] || e.faceRow[id] != "" {
+		if !clusterable(r) || hasPerson(id) || e.faceRow[id] != "" {
 			continue
 		}
 		key := e.lastRow[id]

@@ -342,7 +342,7 @@ function renderHead() {
   $("wCount").innerHTML = reviewing()
     ? `<b>${plural(view.total, "ignored group", "ignored groups")}</b> to look through again`
     : `<b>${plural(view.total, "group", "groups")} of faces</b> to go`;
-  const done = s?.faces ? ((s.assigned + s.ignored) / s.faces) * 100 : 0;
+  const done = s?.faces ? (1 - s.unassigned / s.faces) * 100 : 0;
   $("wMeter").firstElementChild.style.width = `${done}%`;
   $("wMeter").setAttribute("aria-label", `${Math.floor(done)} % of all faces are sorted`);
   $("wMeter").title = `${Math.floor(done)} % of all faces are sorted`;
