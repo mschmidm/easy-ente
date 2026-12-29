@@ -4,7 +4,7 @@ A small local client for Ente Photos that gives a few things a fast, simple UI �
 things the official apps make cumbersome or don't offer at all:
 
 - **Similar images**: find near-duplicates (e.g. an original and its
-  compressed copy) and clean them up in bulk, keeping the smallest file per group by default.
+  compressed copy) and clean them up in bulk; you choose once whether the best quality or the smallest file stays.
 - **Faces & People**: assign unrecognised faces to people, fix wrong matches, and
   merge/rename people — with an undo-able, keyboard-driven flow.
 - **Map**: a 2D map of everyone in your library, grouped by who appears together most.
@@ -14,15 +14,17 @@ just gives you a better UI on top of it, nothing is sent anywhere else.
 
 This is an unofficial project, not affiliated with or endorsed by Ente.
 
-| Similar images | Faces |
+![Start page: name faces or free up space](docs/screenshots/start.jpg)
+
+| Name faces | Clean up |
 |---|---|
-| ![Similar images: the original marked for deletion, the compressed copy kept](docs/screenshots/similar.jpg) | ![Faces: groups of unassigned faces with suggested people](docs/screenshots/faces.jpg) |
-| **People** | **Map** |
+| ![Name faces: one group of photos and the people it could be](docs/screenshots/faces.jpg) | ![Clean up: the original stays, the compressed copies go to the trash](docs/screenshots/similar.jpg) |
+| **People** | **Who's with whom** |
 | ![People: grid of everyone in the library](docs/screenshots/people.jpg) | ![Map: people who are often on the same photos are close together](docs/screenshots/map.jpg) |
 
 <sub>Nobody in the screenshots exists: the faces are AI-generated, from
 [Synthetic Identity Faces](https://huggingface.co/datasets/willalexm/synthetic-identity-faces) by willalexm
-([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cropped, resized, recoloured and combined).</sub>
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cropped and resized).</sub>
 
 ## Install
 
@@ -45,12 +47,16 @@ On **Linux (experimental)** use `easy-ente-linux-x64-experimental.tar.gz` or `ea
 the same way. On **Windows (experimental)**, unpack `easy-ente-windows-x64-experimental.zip` and run `easy-ente.exe`;
 if SmartScreen warns, choose "More info" → "Run anyway".
 
-All systems:
+The login page asks for your email, password and server: leave it at `ente.com`, or type the address of your own
+Ente server (e.g. `photos.example.com`). The app checks the address and remembers it.
+
+To look around first, without an account:
 
 ```sh
-./easy-ente -endpoint ente.example.com/api  # self-hosted server (default: https://api.ente.com)
-./easy-ente -demo                           # try it with synthetic data, nothing is sent to Ente
+./easy-ente -demo   # synthetic data, nothing is sent to Ente
 ```
+
+<sub>If you prefer the terminal, `-endpoint photos.example.com/api` sets the server too; `./easy-ente -h` lists all options.</sub>
 
 ## Build from source
 
@@ -68,6 +74,12 @@ The web UI lives in `web/` (Vite, plain ES modules in `web/src/`); `go generate`
 ./easy-ente -dev -no-open          # backend accepts the fixed API token "dev"
 pnpm -C web dev                    # http://localhost:5173 (EASY_ENTE_PORT=… if the backend uses another port)
 ```
+
+Tests: `go test ./...` and `pnpm -C web test`.
+
+After changing the UI, `node scripts/screenshots/take.mjs` takes the screenshots above again (add names such as
+`faces map` for only some). It uses the demo with AI-generated photos, which it downloads once (12 MB) into
+`docs/demo-images/`, and needs Node 22 or newer and Chrome, Chromium, Brave or Edge.
 
 With a self-hosted server, thumbnails and originals are loaded like the web app does:
 `/files/{thumbnail,download}/v3/:id` (pre-signed URL), or on older servers
@@ -90,6 +102,7 @@ Developed and used on macOS. Linux and Windows are experimental (see [Install](#
 - Thumbnails: `~/Library/Caches/easy-ente/<server>/<userID>/thumbs/`
 - On Linux these are in `~/.config/easy-ente` and `~/.cache/easy-ente`, on Windows in `%AppData%\easy-ente` and
   `%LocalAppData%\easy-ente`.
+- Address of the server used last: `~/Library/Application Support/easy-ente/server.txt`
 - Manual keep/delete clicks: the browser's localStorage.
 
 On startup the cache loads right away; the app then syncs only changed albums
@@ -107,16 +120,17 @@ The password is never stored; see "Local data" for what is.
    (default 0.04), at most 100 neighbours, same tabs (≤0.001 / ≤0.02 / above).
    Difference: Android also requires the same recognised people in every photo of a group;
    easy-ente skips that check.
-4. Pre-selection by strategy ("keep smallest" is the default). Favourites are never pre-selected,
-   and groups where every file is marked are skipped.
+4. On first use you choose which copy stays: best quality or smallest file (more under "Options").
+   Only copies (≤0.001) are marked by themselves; in the other tabs nothing is marked until you ask for it.
+   Favourites are never marked by themselves, and one photo of each group always stays.
 5. "Move to trash" uses `/files/trash`; files stay recoverable in Ente for 30 days.
 
 ### Checking match quality
 
-- Sort by "Least similar first" to see the weakest matches first.
-- Each group shows the difference in capture time. Compressed copies usually share the capture
-  time of their original; groups more than 60 s apart are shown in red and can be sorted with
-  "Largest time difference".
+- Options → Order → "Least alike first" shows the weakest matches first.
+- Compressed copies usually share the capture time of their original; groups more than 60 s apart say
+  "Taken … apart, look closely" and can be sorted with "Furthest apart in time".
+- "Compare" shows two photos of a group on top of each other, with a divider to drag.
 
 ### Reference code
 
@@ -130,30 +144,32 @@ Assign unrecognised faces to people, compatible with the Ente apps (people are E
 Open directly with `http://127.0.0.1:8765/#faces` or `#people`.
 
 - **Changes are written to Ente right away** (visible in all Ente apps); every action can be undone with `Z`.
-- **Rows:** each row is a group of unassigned faces (clustering ported from the Ente web app,
-  seeded by existing and ignored people). On the right: up to 5 suggested people with the
-  person's most similar face; suggestions below ~7 % are not offered.
-- **Keyboard** (always acts on the green "ACTIVE" row): `1–5` assign · `⇧1–5` not this person ·
-  `⌥1–5` exclude that person's shown face from matching · `N` new person · `I` ignore ·
-  `Space` skip · `E` show all faces (uncheck faces to act on a subset) · `/` search · `Z` undo · `↑/↓`.
-- **Exclude from matching:** the face leaves the person's face list but the photo stays with the
-  person (Ente `manuallyAssigned`), so blurry faces stop pulling in wrong matches.
+- **Name faces** shows one group of unassigned faces at a time (clustering ported from the Ente web app,
+  seeded by existing and ignored people), next to up to 5 suggested people with the person's most similar
+  face; suggestions below ~7 % are not offered. Click a photo of the group to leave it out.
+- The next group appears at once: changes are saved in the background, one after the other (`web/src/library.js`),
+  and the waiting groups then get fresh suggestions.
+- **Keyboard:** `1–5` assign · `⇧1–5` not this person · `⌥1–5` bad photo · `N` type a name · `I` ignore ·
+  `Space` skip · `E` show all photos · `←/→` previous/next · `Z` undo · `?` all shortcuts.
+- **Bad photo:** the face leaves the person's face list but the photo stays with the person (Ente
+  `manuallyAssigned`), so blurry faces stop pulling in wrong matches. A photo that is suggested for many
+  groups next to other people is pointed out.
 - **People:** people grid, rename, merge, profile picture, un-ignore; per person the worst-fitting
-  faces first, to remove wrong ones ("Not this person") or exclude them from matching.
+  faces first, to remove wrong ones ("Not …") or mark bad photos.
 - Every action can be undone (`Z`). API contract: `docs/faces-api.md`.
 
 
 ## Map (people map)
 
-`http://127.0.0.1:8765/#map`: every named person on a 2D map. People who are often on the same photos
+People → "Who's with whom" (`http://127.0.0.1:8765/#map`): every named person on a 2D map. People who are often on the same photos
 end up close together (ForceAtlas2 layout of the co-occurrence graph, via sigma.js + graphology);
 the ring colour marks circles of people (Louvain communities). Ignored people are left out.
 
-- **Relative closeness** (default): shared photos / √(photos A · photos B), so people with many photos don't pull
-  everyone to themselves. **Absolute**: number of shared photos.
-- **Min. shared** ignores weaker links; **Connected only** hides people without a visible link.
+- Options → "Close together means": **Rarely apart** (default): shared photos / √(photos A · photos B), so people with many photos don't pull
+  everyone to themselves. **Most photos together**: number of shared photos.
+- **Draw a line from** ignores weaker links; **Hide people without a line** hides unconnected people.
 - Click a person: who they are on photos with and how often; click a name to see the shared photos (click one for the original).
-  `/` search, `Esc` back. The layout is deterministic; "Rearrange" tries a different arrangement.
+  `/` search, `Esc` back. The layout is deterministic; "Arrange differently" tries a different arrangement.
 - API: `GET /api/people/graph` → `{"nodes":[{"id","name","avatarFaceID","photos"}],"edges":[{"a","b","together"}]}`,
   `GET /api/people/together?a=…&b=…` → `{"files":[{"id","title","creationTime"}]}` (409 while faces are not ready).
 

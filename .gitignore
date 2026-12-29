@@ -7,3 +7,6 @@ web/dist/
 # Upstream Ente clone (reference only, sparse checkout): git -C ente pull
 /ente/
 /release/
+
+# Sample pictures for the README screenshots (synthetic faces, too large for the repo)
+/docs/demo-images/
